@@ -1,117 +1,9 @@
 // ZipDirectory.swift
 // Reads a zip archive's central directory (no decompression) and returns its entries.
 // Handles ZIP64, prepended data (self-extracting archives), UTF-8 and CP437 names,
-// and the Info-ZIP Unicode Path extra field.
+// and the Info-ZIP Unicode Path and Unix timestamp extra fields.
 
 import Foundation
-
-struct ZipEntry {
-    let name: String
-    let uncompressedSize: UInt64
-    let compressedSize: UInt64
-    let method: UInt16
-    let flags: UInt16
-    let dosDate: UInt16
-    let dosTime: UInt16
-
-    var isDirectory: Bool { name.hasSuffix("/") }
-    var isEncrypted: Bool { flags & 0x0001 != 0 }
-
-    /// "MM-DD-YYYY", the format unzip -l prints on macOS.
-    var dateString: String {
-        let day = Int(dosDate & 0x1F)
-        let month = Int((dosDate >> 5) & 0x0F)
-        let year = Int(dosDate >> 9) + 1980
-        return String(format: "%02d-%02d-%04d", month, day, year)
-    }
-
-    /// "HH:MM"
-    var timeString: String {
-        let hour = Int(dosTime >> 11)
-        let minute = Int((dosTime >> 5) & 0x3F)
-        return String(format: "%02d:%02d", hour, minute)
-    }
-
-    var methodName: String {
-        switch method {
-        case 0: return "Stored"
-        case 8: return "Deflate"
-        case 9: return "Deflate64"
-        case 12: return "BZip2"
-        case 14: return "LZMA"
-        case 93: return "Zstd"
-        case 95: return "XZ"
-        case 99: return "AES"
-        default: return "Method \(method)"
-        }
-    }
-}
-
-struct ZipDirectory {
-    let entries: [ZipEntry]
-    let comment: String
-    /// Entry count claimed by the end-of-central-directory record.
-    let declaredCount: UInt64
-
-    var totalUncompressed: UInt64 { entries.reduce(0) { $0 + $1.uncompressedSize } }
-    var totalCompressed: UInt64 { entries.reduce(0) { $0 + $1.compressedSize } }
-}
-
-enum ZipError: Error, CustomStringConvertible {
-    case notAZip
-    case truncated(String)
-    case multiDisk
-
-    var description: String {
-        switch self {
-        case .notAZip: return "No zip end-of-central-directory record was found."
-        case .truncated(let what): return "The archive is truncated or damaged (\(what))."
-        case .multiDisk: return "Split (multi-disk) archives aren't supported."
-        }
-    }
-}
-
-/// Bounds-checked little-endian reads over a Data buffer.
-private struct Reader {
-    let data: Data
-    let base: Int
-
-    init(_ data: Data) {
-        self.data = data
-        self.base = data.startIndex
-    }
-
-    var count: Int { data.count }
-
-    func u8(_ offset: Int) -> UInt8? {
-        guard offset >= 0, offset < count else { return nil }
-        return data[base + offset]
-    }
-
-    func u16(_ offset: Int) -> UInt16? {
-        guard offset >= 0, offset + 2 <= count else { return nil }
-        return UInt16(data[base + offset]) | UInt16(data[base + offset + 1]) << 8
-    }
-
-    func u32(_ offset: Int) -> UInt32? {
-        guard offset >= 0, offset + 4 <= count else { return nil }
-        var value: UInt32 = 0
-        for i in 0..<4 { value |= UInt32(data[base + offset + i]) << (8 * i) }
-        return value
-    }
-
-    func u64(_ offset: Int) -> UInt64? {
-        guard offset >= 0, offset + 8 <= count else { return nil }
-        var value: UInt64 = 0
-        for i in 0..<8 { value |= UInt64(data[base + offset + i]) << (8 * i) }
-        return value
-    }
-
-    func bytes(_ offset: Int, _ length: Int) -> Data? {
-        guard offset >= 0, length >= 0, offset + length <= count else { return nil }
-        return data.subdata(in: (base + offset)..<(base + offset + length))
-    }
-}
 
 private enum Sig {
     static let eocd: UInt32 = 0x0605_4B50
@@ -120,20 +12,12 @@ private enum Sig {
     static let central: UInt32 = 0x0201_4B50
 }
 
-extension ZipDirectory {
-    /// Maximum number of entries parsed; protects the preview from pathological archives.
-    static let entryLimit = 200_000
-
-    init(contentsOf url: URL) throws {
-        let data = try Data(contentsOf: url, options: .alwaysMapped)
-        try self.init(data: data)
-    }
-
-    init(data: Data) throws {
+enum ZipDirectory {
+    static func listing(_ data: Data) throws -> ArchiveListing {
         let r = Reader(data)
 
         // Find the end-of-central-directory record: 22 bytes plus a comment of up to 65,535.
-        guard r.count >= 22 else { throw ZipError.notAZip }
+        guard r.count >= 22 else { throw ArchiveError.notAnArchive }
         var eocd = -1
         let lowest = max(0, r.count - 22 - 0xFFFF)
         var pos = r.count - 22
@@ -146,7 +30,7 @@ extension ZipDirectory {
             }
             pos -= 1
         }
-        guard eocd >= 0 else { throw ZipError.notAZip }
+        guard eocd >= 0 else { throw ArchiveError.notAnArchive }
 
         guard let diskNumber = r.u16(eocd + 4),
               let cdDisk = r.u16(eocd + 6),
@@ -154,10 +38,10 @@ extension ZipDirectory {
               let size32 = r.u32(eocd + 12),
               let offset32 = r.u32(eocd + 16),
               let commentLength = r.u16(eocd + 20)
-        else { throw ZipError.truncated("end record") }
+        else { throw ArchiveError.truncated("end record") }
 
         let commentData = r.bytes(eocd + 22, Int(commentLength)) ?? Data()
-        self.comment = ZipDirectory.decodeName(commentData, utf8Flag: false)
+        let comment = ZipDirectory.decodeName(commentData, utf8Flag: false)
 
         var entryCount = UInt64(count16)
         var cdSize = UInt64(size32)
@@ -180,9 +64,8 @@ extension ZipDirectory {
                 cdEnd = z64
             }
         } else if diskNumber != 0 || cdDisk != 0 {
-            throw ZipError.multiDisk
+            throw ArchiveError.multiDisk
         }
-        self.declaredCount = entryCount
 
         // If data was prepended (e.g. a self-extracting stub), the stored offset is too small.
         // Locate the directory from where it ends instead, as unzip does.
@@ -192,10 +75,10 @@ extension ZipDirectory {
             start = inferred
         }
 
-        var entries: [ZipEntry] = []
-        entries.reserveCapacity(Int(min(entryCount, UInt64(ZipDirectory.entryLimit))))
+        var entries: [ArchiveEntry] = []
+        entries.reserveCapacity(Int(min(entryCount, UInt64(ArchiveListing.entryLimit))))
         var p = start
-        while r.u32(p) == Sig.central, entries.count < ZipDirectory.entryLimit {
+        while r.u32(p) == Sig.central, entries.count < ArchiveListing.entryLimit {
             guard let flags = r.u16(p + 8),
                   let method = r.u16(p + 10),
                   let time = r.u16(p + 12),
@@ -206,13 +89,14 @@ extension ZipDirectory {
                   let extraLength = r.u16(p + 30),
                   let commentLen = r.u16(p + 32),
                   let nameData = r.bytes(p + 46, Int(nameLength))
-            else { throw ZipError.truncated("entry \(entries.count + 1)") }
+            else { throw ArchiveError.truncated("entry \(entries.count + 1)") }
 
             var compressed = UInt64(comp32)
             var uncompressed = UInt64(uncomp32)
             var name = ZipDirectory.decodeName(nameData, utf8Flag: flags & 0x0800 != 0)
 
-            // Walk the extra fields for ZIP64 sizes and the Info-ZIP Unicode path.
+            // Walk the extra fields for ZIP64 sizes, the Info-ZIP Unicode path and Unix timestamps.
+            var utMtime: UInt32?, uxMtime: UInt32?
             var e = p + 46 + Int(nameLength)
             let extraEnd = e + Int(extraLength)
             while e + 4 <= extraEnd {
@@ -234,26 +118,48 @@ extension ZipDirectory {
                        let s = String(data: utf8, encoding: .utf8) {
                         name = s
                     }
+                case 0x5455:  // Extended timestamp: flags(1) mtime(4), UTC
+                    if size >= 5, let f = r.u8(body), f & 1 != 0 { utMtime = r.u32(body + 1) }
+                case 0x5855:  // Older Info-ZIP Unix field, written by Finder: atime(4) mtime(4), UTC
+                    if size >= 8 { uxMtime = r.u32(body + 4) }
                 default:
                     break
                 }
                 e = body + Int(size)
             }
 
-            entries.append(ZipEntry(name: name,
-                                    uncompressedSize: uncompressed,
-                                    compressedSize: compressed,
-                                    method: method,
-                                    flags: flags,
-                                    dosDate: date,
-                                    dosTime: time))
+            // Like unzip -l, prefer the UTC timestamp, shown in local time, to the zoneless DOS one.
+            let unix = (utMtime ?? uxMtime).flatMap { Timestamp(unix: Int64(Int32(bitPattern: $0))) }
+
+            entries.append(ArchiveEntry(name: name,
+                                        size: uncompressed,
+                                        compressedSize: compressed,
+                                        modified: unix ?? Timestamp(dosDate: date, dosTime: time),
+                                        method: methodName(method),
+                                        isEncrypted: flags & 0x0001 != 0))
             p = extraEnd + Int(commentLen)
         }
 
         if entries.isEmpty && entryCount > 0 {
-            throw ZipError.truncated("central directory not found")
+            throw ArchiveError.truncated("central directory not found")
         }
-        self.entries = entries
+        let note = UInt64(entries.count) < entryCount
+            ? "The archive says it holds \(entryCount) entries; only \(entries.count) could be read." : nil
+        return ArchiveListing(format: "zip", entries: entries, comment: comment, note: note)
+    }
+
+    private static func methodName(_ method: UInt16) -> String {
+        switch method {
+        case 0: return "Stored"
+        case 8: return "Deflate"
+        case 9: return "Deflate64"
+        case 12: return "BZip2"
+        case 14: return "LZMA"
+        case 93: return "Zstd"
+        case 95: return "XZ"
+        case 99: return "AES"
+        default: return "Method \(method)"
+        }
     }
 
     /// Names are UTF-8 when flagged; otherwise try UTF-8 (macOS Archive Utility omits the flag),

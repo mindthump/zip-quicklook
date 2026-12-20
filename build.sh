@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 
 APP=ZipQuickLook.app
 DEST="$HOME/Applications"
+BUILT="build/Build/Products/Release/$APP"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 xcodegen_bin() {
     if command -v xcodegen >/dev/null; then command -v xcodegen; return; fi
@@ -18,7 +20,10 @@ xcodegen_bin() {
         unzip -q "$tmp/xcodegen.zip" -d "$tmp"
         mkdir -p "$home" "$HOME/.local/bin"
         cp -R "$tmp/xcodegen/." "$home/"
-        ln -sf "$home/bin/xcodegen" "$HOME/.local/bin/xcodegen"
+        # A wrapper, not a symlink: run through a symlink, XcodeGen can't find its SettingPresets.
+        rm -f "$HOME/.local/bin/xcodegen"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$home/bin/xcodegen" > "$HOME/.local/bin/xcodegen"
+        chmod +x "$HOME/.local/bin/xcodegen"
         rm -rf "$tmp"
     fi
     echo "$home/bin/xcodegen"
@@ -34,10 +39,14 @@ xcodebuild -project ZipQuickLook.xcodeproj -scheme ZipQuickLook -configuration R
 echo "==> Installing into $DEST"
 mkdir -p "$DEST"
 rm -rf "${DEST:?}/$APP"
-ditto "build/Build/Products/Release/$APP" "$DEST/$APP"
+ditto "$BUILT" "$DEST/$APP"
+# xcodebuild registers its own copy, which would win over the installed one, so drop it.
+pluginkit -r "$BUILT/Contents/PlugIns/ZipPreview.appex" || true
+"$LSREGISTER" -u "$PWD/$BUILT" || true
+rm -rf "${BUILT:?}"
 
 echo "==> Registering the extension"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/$APP"
+"$LSREGISTER" -f "$DEST/$APP"
 pluginkit -a "$DEST/$APP/Contents/PlugIns/ZipPreview.appex"
 pluginkit -e use -i local.zipquicklook.preview || true
 qlmanage -r >/dev/null 2>&1 || true

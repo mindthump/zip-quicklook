@@ -9,7 +9,7 @@ struct ZipQuickLookApp: App {
         WindowGroup("Zip Quick Look") {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Zip Quick Look is installed.").font(.headline)
-                Text("Select a .zip file in Finder and press Space to see its table of contents.")
+                Text("Select a zip, 7z, tar, gz, bz2 or xz file in Finder and press Space to see its table of contents.")
                 Text("If the preview doesn't appear, check System Settings › General › Login Items & Extensions › Quick Look.")
                     .foregroundStyle(.secondary)
             }

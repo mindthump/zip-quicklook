@@ -42,6 +42,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.zipquicklook.preview
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Modules
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: PreviewExtension/Info.plist
@@ -55,6 +56,15 @@ targets:
             QLSupportsSearchableItems: false
             QLSupportedContentTypes:
               - public.zip-archive
+              - org.7-zip.7-zip-archive
+              - public.tar-archive
+              # .gz and .tar.gz share a type, as do .bz2 and .xz; .tgz, .tbz2 and .txz have their own.
+              - org.gnu.gnu-zip-archive
+              - org.gnu.gnu-zip-tar-archive
+              - public.bzip2-archive
+              - public.tar-bzip2-archive
+              - org.tukaani.xz-archive
+              - org.tukaani.tar-xz-archive
     entitlements:
       path: PreviewExtension/PreviewExtension.entitlements
       properties:

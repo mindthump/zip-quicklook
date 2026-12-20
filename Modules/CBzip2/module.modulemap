@@ -1,0 +1,6 @@
+// The SDK ships bzlib.h and libbz2 but no Swift module for them.
+module CBzip2 [system] {
+    header "shim.h"
+    link "bz2"
+    export *
+}

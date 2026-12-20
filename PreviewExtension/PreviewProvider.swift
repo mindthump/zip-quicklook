@@ -1,5 +1,5 @@
 // PreviewProvider.swift
-// Data-based Quick Look preview: returns an HTML table of contents for a zip archive.
+// Data-based Quick Look preview: returns an HTML table of contents for an archive.
 
 import Foundation
 import QuickLookUI
@@ -13,8 +13,8 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
 
         let html: String
         do {
-            let zip = try ZipDirectory(contentsOf: url)
-            html = TOCRenderer.html(zip, archiveName: name, archiveBytes: size)
+            let archive = try ArchiveListing(contentsOf: url)
+            html = TOCRenderer.html(archive, archiveName: name, archiveBytes: size)
         } catch {
             html = TOCRenderer.errorHTML(String(describing: error), archiveName: name)
         }
