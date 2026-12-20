@@ -10,7 +10,9 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_HARDENED_RUNTIME: YES
-    # Ad-hoc ("Sign to Run Locally"); no Apple Developer account needed.
+    # Leaves out the debugging entitlement get-task-allow, which notarization rejects.
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+    # Ad-hoc ("Sign to Run Locally"); no Apple Developer account needed. release.sh overrides this.
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
@@ -21,12 +23,14 @@ targets:
     sources: [App]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: local.zipquicklook
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mindthump.zipquicklook
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Zip Quick Look
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.utilities
     entitlements:
       path: App/App.entitlements
@@ -41,13 +45,15 @@ targets:
     sources: [Shared, PreviewExtension]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: local.zipquicklook.preview
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mindthump.zipquicklook.preview
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Modules
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: PreviewExtension/Info.plist
       properties:
         CFBundleDisplayName: Zip Preview
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.quicklook.preview
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewProvider

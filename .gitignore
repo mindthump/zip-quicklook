@@ -1,4 +1,5 @@
 build/
+dist/
 ZipQuickLook.xcodeproj/
 !Tests/fixtures/*
 .DS_Store

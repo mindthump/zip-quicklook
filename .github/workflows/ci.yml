@@ -1,0 +1,22 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the parsers
+        run: ./test.sh
+      - name: Build the app, unsigned and universal
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project ZipQuickLook.xcodeproj -scheme ZipQuickLook -configuration Release \
+            -destination generic/platform=macOS -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
+          app=build/Build/Products/Release/ZipQuickLook.app/Contents
+          lipo "$app/MacOS/ZipQuickLook" -verify_arch arm64 x86_64
+          lipo "$app/PlugIns/ZipPreview.appex/Contents/MacOS/ZipPreview" -verify_arch arm64 x86_64

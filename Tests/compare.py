@@ -29,7 +29,7 @@ def bsdtar(path):
 
 def python_tar(path):
     with tarfile.open(path) as t:
-        return [(m.name, m.size, *datetime.datetime.fromtimestamp(int(m.mtime)).strftime('%m-%d-%Y %H:%M').split())
+        return [(m.name.rstrip('/'), m.size, *datetime.datetime.fromtimestamp(int(m.mtime)).strftime('%m-%d-%Y %H:%M').split())
                 for m in t]
 
 

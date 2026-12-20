@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build Zip Quick Look, install it in ~/Applications, and register the Quick Look extension.
+# The result is signed ad hoc, for this Mac; release.sh makes the version to distribute.
 # Needs Xcode. Installs XcodeGen into ~/.local if it isn't already on PATH.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -34,6 +35,7 @@ echo "==> Generating Xcode project"
 
 echo "==> Building"
 xcodebuild -project ZipQuickLook.xcodeproj -scheme ZipQuickLook -configuration Release \
+    -destination generic/platform=macOS \
     -derivedDataPath build -quiet build
 
 echo "==> Installing into $DEST"
@@ -48,7 +50,7 @@ rm -rf "${BUILT:?}"
 echo "==> Registering the extension"
 "$LSREGISTER" -f "$DEST/$APP"
 pluginkit -a "$DEST/$APP/Contents/PlugIns/ZipPreview.appex"
-pluginkit -e use -i local.zipquicklook.preview || true
+pluginkit -e use -i io.github.mindthump.zipquicklook.preview || true
 qlmanage -r >/dev/null 2>&1 || true
 qlmanage -r cache >/dev/null 2>&1 || true
 
