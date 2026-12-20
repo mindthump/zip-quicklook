@@ -1,0 +1,64 @@
+# XcodeGen spec. `xcodegen generate` writes ZipQuickLook.xcodeproj (build.sh does this for you).
+name: ZipQuickLook
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    # Ad-hoc ("Sign to Run Locally"); no Apple Developer account needed.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+targets:
+  ZipQuickLook:
+    type: application
+    platform: macOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.zipquicklook
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Zip Quick Look
+        LSApplicationCategoryType: public.app-category.utilities
+    entitlements:
+      path: App/App.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    dependencies:
+      - target: ZipPreview
+        embed: true
+  ZipPreview:
+    type: app-extension
+    platform: macOS
+    sources: [Shared, PreviewExtension]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.zipquicklook.preview
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: PreviewExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Zip Preview
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewProvider
+          NSExtensionAttributes:
+            QLIsDataBasedPreview: true
+            QLSupportsSearchableItems: false
+            QLSupportedContentTypes:
+              - public.zip-archive
+    entitlements:
+      path: PreviewExtension/PreviewExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+    dependencies:
+      - sdk: Quartz.framework

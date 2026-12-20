@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Build Zip Quick Look, install it in ~/Applications, and register the Quick Look extension.
+# Needs Xcode. Installs XcodeGen into ~/.local if it isn't already on PATH.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+APP=ZipQuickLook.app
+DEST="$HOME/Applications"
+
+xcodegen_bin() {
+    if command -v xcodegen >/dev/null; then command -v xcodegen; return; fi
+    local home="$HOME/.local/share/xcodegen"
+    if [[ ! -x "$home/bin/xcodegen" ]]; then
+        echo "==> Installing XcodeGen into $home" >&2
+        local tmp; tmp=$(mktemp -d)
+        curl -fsSL -o "$tmp/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+        unzip -q "$tmp/xcodegen.zip" -d "$tmp"
+        mkdir -p "$home" "$HOME/.local/bin"
+        cp -R "$tmp/xcodegen/." "$home/"
+        ln -sf "$home/bin/xcodegen" "$HOME/.local/bin/xcodegen"
+        rm -rf "$tmp"
+    fi
+    echo "$home/bin/xcodegen"
+}
+
+echo "==> Generating Xcode project"
+"$(xcodegen_bin)" generate --quiet
+
+echo "==> Building"
+xcodebuild -project ZipQuickLook.xcodeproj -scheme ZipQuickLook -configuration Release \
+    -derivedDataPath build -quiet build
+
+echo "==> Installing into $DEST"
+mkdir -p "$DEST"
+rm -rf "${DEST:?}/$APP"
+ditto "build/Build/Products/Release/$APP" "$DEST/$APP"
+
+echo "==> Registering the extension"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/$APP"
+pluginkit -a "$DEST/$APP/Contents/PlugIns/ZipPreview.appex"
+pluginkit -e use -i local.zipquicklook.preview || true
+qlmanage -r >/dev/null 2>&1 || true
+qlmanage -r cache >/dev/null 2>&1 || true
+
+echo "==> Registered Quick Look extensions for this app:"
+pluginkit -mv -p com.apple.quicklook.preview | grep -i zipquicklook || echo "   (not listed yet; open $DEST/$APP once)"
+echo "Done. Select a .zip in Finder and press Space, or run: qlmanage -p some.zip"
